@@ -1,0 +1,7 @@
+{
+  "bundle": "t002_macro_nvhap_def1",
+  "source_file": "nvhap_def1_v05.sas",
+  "source_blob_sha": "4c182bd4bf4e59095cfb6dd9bca9850e08dbc9d9",
+  "source_commit": "46e840b049f8d7f25f854e110b0aa1ffc16dca3e",
+  "notes": "nvhap_def1 macro run on a mock derived.population_daily of 5 patients; the macro definition is copied unchanged, a call line is appended, mock input data and libnames live in autoexec.sas"
+}

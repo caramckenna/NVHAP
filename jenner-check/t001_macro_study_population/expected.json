@@ -1,0 +1,20 @@
+{
+  "_captured_at": "2026-12-02T05:41:23.718065Z",
+  "_captured_run_id": "r_c5777651243b480c818bd3f3b693844a",
+  "status": "ok",
+  "exit_code": 0,
+  "log_contains": [
+    "NOTE: Table DERIVED.POPULATION_DAILY created",
+    "NOTE: The data set DERIVED.POPULATION_EPISODE has",
+    "NADX=1",
+    "NDX=2"
+  ],
+  "log_does_not_contain": [
+    "ERROR:",
+    "[JENNER-ERROR"
+  ],
+  "diagnostics": {
+    "parse_warnings": [],
+    "runtime_warnings": []
+  }
+}

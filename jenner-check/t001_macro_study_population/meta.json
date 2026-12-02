@@ -1,0 +1,7 @@
+{
+  "bundle": "t001_macro_study_population",
+  "source_file": "nvhap_study_population_v01.sas",
+  "source_blob_sha": "46aea48fed7a70ff6544a0e5cc98451c01c2d460",
+  "source_commit": "46e840b049f8d7f25f854e110b0aa1ffc16dca3e",
+  "notes": "study_population macro run on 9 mock admissions / 37 mock patient-days; Nadx/Ndx pre-set in autoexec; the macro definition is copied unchanged, a call line is appended, mock input data and libnames live in autoexec.sas"
+}

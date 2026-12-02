@@ -1,0 +1,7 @@
+{
+  "bundle": "t003_macro_nvhap_def7",
+  "source_file": "nvhap_def7_v02.sas",
+  "source_blob_sha": "afde7f9b159f0ab2f19ce86b65405aeca6245940",
+  "source_commit": "46e840b049f8d7f25f854e110b0aa1ffc16dca3e",
+  "notes": "nvhap_def7 macro (tempunit=F, wbcunit=kmm3) run on mock nvhap_def2 + population_daily; the macro definition is copied unchanged, a call line is appended, mock input data and libnames live in autoexec.sas"
+}

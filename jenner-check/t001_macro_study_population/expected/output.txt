@@ -1,0 +1,190 @@
+                                                   The Jenner System             05:41 Wednesday, December 2, 2026     1
+
+Created on January 1, 2020 at 12:00:00 PM
+By nvhap_study_population_v01
+                                                   Nobs work.episodes            05:41 Wednesday, December 2, 2026     2
+
+
+--------
+       9
+                                                    Nobs work.daily              05:41 Wednesday, December 2, 2026     3
+
+
+--------
+      37
+                                                 N episodes with 0 dxs           05:41 Wednesday, December 2, 2026     4
+
+
+--------
+       1
+                                            N episodes service_group=EXCLUDE     05:41 Wednesday, December 2, 2026     5
+
+
+--------
+       1
+                                        N episodes day2 service_group=PSYCHIATRY                                       6
+                                                                                 05:41 Wednesday, December 2, 2026
+
+
+--------
+       1
+                                        N episodes age < 18 or gender exclusion                                        7
+                                                                                 05:41 Wednesday, December 2, 2026
+
+
+--------
+       2
+                          Nobs derived.population_daily (all exclusions removed, hosplos >=3)                          8
+                                                                                 05:41 Wednesday, December 2, 2026
+
+
+--------
+      18
+                         Nobs derived.population_episode (all exclusions removed, hosplos >=3)                         9
+                                                                                 05:41 Wednesday, December 2, 2026
+
+
+--------
+       3
+                         Nobs derived.population_episode (all exclusions removed, hosplos >=3)                        10
+                                                                                 05:41 Wednesday, December 2, 2026
+
+                                                  The MEANS Procedure
+
+                     Variable    N            Mean         Std Dev         Minimum         Maximum
+                     -----------------------------------------------------------------------------
+                     enc_age     3           69.00            7.21           63.00           77.00
+                     hosplos     3            6.00            1.00            5.00            7.00
+                     dxct        3            2.67            0.58            2.00            3.00
+                     -----------------------------------------------------------------------------
+
+                                 service_group on day 2 - should not include PSYCHIATRY                               11
+                                                                                 05:41 Wednesday, December 2, 2026
+
+                                                   The FREQ Procedure
+
+                                                                     Cumulative    Cumulative
+                           service_group    Frequency     Percent     Frequency      Percent
+                           ------------------------------------------------------------------
+                           MEDICINE                3      100.00             3       100.00
+                                                    device frequecy              05:41 Wednesday, December 2, 2026    12
+
+                                                   The FREQ Procedure
+
+                                                                      Cumulative    Cumulative
+                         firstdevice_type    Frequency     Percent     Frequency      Percent
+                         ---------------------------------------------------------------------
+                         BIPAP                      2       11.11             2        11.11
+                         HIGH_FLOW                  3       16.67             5        27.78
+                         NASAL_CANNULA              2       11.11             7        38.89
+                         NONE                       9       50.00            16        88.89
+                         SIMPLE_MASK                1        5.56            17        94.44
+                         VENTILATOR                 1        5.56            18       100.00
+
+                                                                      Cumulative    Cumulative
+                          lastdevice_type    Frequency     Percent     Frequency      Percent
+                          --------------------------------------------------------------------
+                          BIPAP                     2       11.11             2        11.11
+                          HIGH_FLOW                 3       16.67             5        27.78
+                          NASAL_CANNULA             2       11.11             7        38.89
+                          NONE                      8       44.44            15        83.33
+                          SIMPLE_MASK               1        5.56            16        88.89
+                          VENTILATOR                2       11.11            18       100.00
+                                                    missing patepid              05:41 Wednesday, December 2, 2026    13
+
+
+--------
+       0
+                                                   The Jenner System             05:41 Wednesday, December 2, 2026    14
+
+                                                 The CONTENTS Procedure
+
+                      Data Set Name        DERIVED.POPULATION_EPISODE    Observations          3
+                      Member Type          DATA                          Variables             16
+                      Engine               PARQUET                       Indexes               0
+                      Created              12/02/2026 05:41:23           Deleted Observations  0
+                      Last Modified        12/02/2026 05:41:23           Compressed            NO
+                      Protection                                         Sorted                YES
+                      Data Set Type
+                      Label
+                      Encoding             utf-8  Unicode (UTF-8)
+
+
+                                           Engine/Host Dependent Information
+
+                               Filename           ././derived/population_episode.parquet
+                               Release Created    1.5.132
+                               Host Created       LINUX
+                               Inode Number       10643357
+                               Access Permission  rw-r--r--
+                               File Size (bytes)  11432
+
+
+                                       Alphabetic List of Variables and Attributes
+
+             #    Variable                 Type    Len    Format    Label
+
+             7    admission_date           Num       8    DATE9.
+             3    admitting_diagnosis_1    Char      8
+             4    diagnosis_1              Char      8
+             5    diagnosis_2              Char      8
+             6    diagnosis_code_type      Char      4
+             8    discharge_date           Num       8    DATE9.
+            16    dxct                     Num       8              Count of non-missing dx vars
+             9    enc_age                  Num       8
+            10    enc_death                Num       8
+            11    epid                     Num       8              Hospitalization Episode Identifier
+             2    gender                   Char      8
+            15    hosplos                  Num       8              Hospital Length of Stay
+            12    patepid                  Char    200              Patient-Hospitalization Identifier
+             1    patid                    Char      6
+            14    studyepid                Char    200              Study Patient-Hospitalization Identifier
+            13    studyid                  Char    200              Study Patient Identifier
+
+
+                                                    Sort Information
+
+                                           Sortedby                patid epid
+                                           Validated               YES
+                                           Character Set           ASCII
+
+                                                   The Jenner System             05:41 Wednesday, December 2, 2026    15
+
+                                                 The CONTENTS Procedure
+
+                       Data Set Name        DERIVED.POPULATION_DAILY    Observations          18
+                       Member Type          DATA                        Variables             10
+                       Engine               PARQUET                     Indexes               0
+                       Created              12/02/2026 05:41:23         Deleted Observations  0
+                       Last Modified        12/02/2026 05:41:23         Compressed            NO
+                       Protection                                       Sorted                NO
+                       Data Set Type
+                       Label
+                       Encoding             utf-8  Unicode (UTF-8)
+
+
+                                           Engine/Host Dependent Information
+
+                                Filename           ././derived/population_daily.parquet
+                                Release Created    1.5.132
+                                Host Created       LINUX
+                                Inode Number       10643398
+                                Access Permission  rw-r--r--
+                                File Size (bytes)  6824
+
+
+                                      Alphabetic List of Variables and Attributes
+
+               #    Variable            Type    Len    Format    Label
+
+               9    date                Num       8    DATE9.
+              10    day                 Num       8
+               4    epid                Num       8              Hospitalization Episode Identifier
+               7    firstdevice_type    Char     24
+               8    lastdevice_type     Char     24
+               3    patepid             Char    200              Patient-Hospitalization Identifier
+               5    patid               Char      6
+               6    service_group       Char     12
+               1    studyepid           Char    200              Study Patient-Hospitalization Identifier
+               2    studyid             Char    200              Study Patient Identifier
+

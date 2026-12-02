@@ -1,0 +1,18 @@
+{
+  "_captured_at": "2026-12-02T05:41:25.329223Z",
+  "_captured_run_id": "r_0c6cb00ce8854a098ac9d5a2cf482c4e",
+  "status": "ok",
+  "exit_code": 0,
+  "log_contains": [
+    "NOTE: The data set TMP.DEF1 has",
+    "NOTE: Table DERIVED.NVHAP_DEF1 created"
+  ],
+  "log_does_not_contain": [
+    "ERROR:",
+    "[JENNER-ERROR"
+  ],
+  "diagnostics": {
+    "parse_warnings": [],
+    "runtime_warnings": []
+  }
+}

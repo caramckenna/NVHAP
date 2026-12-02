@@ -1,0 +1,508 @@
+1          options obs=100; /* cap input rows for the captured run */
+NOTE: Option OBS changed to 100.
+2          options dlcreatedir;
+3
+4          /* libnames used by the macro: tmp = scratch, derived = inputs/outputs */
+5          libname tmp "./tmp";
+NOTE: Library TMP assigned path=./tmp.
+6          libname derived "./derived";
+NOTE: Library DERIVED was created.
+NOTE: Library DERIVED assigned path=./derived.
+7
+8          /* mock derived.population_daily (normally produced by study_population): one row per patient-day */
+9          data derived.population_daily;
+10           infile datalines dlm='|' dsd truncover;
+11           length siteid $4 patepid $8 patid $6 studyid $8 studyepid $10 firstdevice_type lastdevice_type $24;
+12           input siteid $ patepid $ patid $ epid studyid $ studyepid $ day date max_spO2 med_O2FlRt firstdevice_type $ lastdevice_type $;
+13           format date date9.;
+14           datalines;
+42         ;
+43         run;
+NOTE: DATA DERIVED.POPULATION_DAILY
+
+NOTE: Processing inline DATALINES (27 lines)
+
+NOTE: The data set DERIVED.POPULATION_DAILY has 27 observations and 12 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+44
+45         /***************************************************************************************/
+46         /* PURPOSE:       Macro to create dataset with NV-HAP candidate definition #1 population:
+47         /*                respiratory deterioration population
+48         /* AUTHOR:        Cara McKenna
+49         /* CREATION DATE: 11/21/19
+50         /*---------------------------------------------------------------------------------------
+51         /* PARAMETERS:    r=required o=optional
+52         /*
+53         /*                devicefile (o): Filename (with extension) to output cross tab of
+54         /*                                respiratory deterioration devices to excel file.
+55         /*                                E.g. checkdevices.xlsx
+56         /*---------------------------------------------------------------------------------------
+57         /*  CHANGE LOG:
+58         /*
+59         /*   Version   Date       Initials	 Comment
+60         /*   -------   --------   --------   ----------------------------------------------------
+61         /*   1.0       11/21/19   CM         Initial Version.
+62         /*   2.0       12/03/20   CM         Fixed issue with program flagging no device and spo2
+63         /*                                   >= 95% -> no device and missing spo2 as worsening O2.
+64         /*                                   Changed baseline same or improvement -> higher device code
+65         /*                                   from baseline1>1 to baseline1>=1 and added baseline2 > 0.
+66         /*   3.0       02/05/21   CM         Exclude patients with LAST device = ventilator on baseline
+67         /*                                   day 1. Added eof indicator to tmp.base1 to prevent loss of
+68         /*                                   last day. Removed 14 day filter between def1 events to allow
+69         /*                                   for multiple def1 events within 14 days per hospitalization.
+70         /*                                   Added def1ID to identify multiple def1 event within
+71         /*                                   hospitalization. Output def1startDT.
+72         /*
+73         /*   4.0       02/19/21   CM         1. Added NASAL CANNULA,lower device -> higher devices criteria
+74         /*                                   2. All escalations to higher devices have to be greater than
+75         /*                                      last device on the first baseline day
+76         /*                                   3. Rearranged baseline groupings
+77         /*                                   4. Renamed rdnum format to blnum
+78         /*                                   5. Fixed no device & max_spO2 >= 95 -> no device & max_spO2 < 95
+79         /*                                   6. Added no device & max_spO2 >= 95 -> no device & max_spO2 < 95, device
+80         /*                                   7. Any escalations to higher devices: rd2 >= rd1
+81         /*
+82         /*	5.0        03/01/21   CM         1. Removed basegroup and created baseline1spO2 and baseline2spO2.
+83         /*                                      Groupings no longer work because no device & max_spO2 >= 95 +
+84         /*                                      no device & missing max_spO2 ok baseline, but
+85         /*                                      no device & max_spO2 >= 95 + no device & max_spO2 between 90-94
+86         /*                                      would be an escalation so not ok as baseline.
+87         /***************************************************************************************/
+88         %macro nvhap_def1(debug=N,devicefile=);
+89         	%let version=05;
+90         	%let program=nvhap_def1_v&version;
+91         	%put =====> MACRO CALLED: &program;
+92
+93         	data _null_;
+94               title;
+95               file print;
+96               put "Created on %sysfunc(date(),worddate.) at %sysfunc(time(),timeampm.)";
+97               put "By &program";
+98             run;
+99
+100            proc format;
+101            	value $devord
+102            	    ' '                        = 1
+103            		'NONE'                     = 1
+104            		'NASAL CANNULA'            = 3
+105            		'SIMPLE MASK'              = 4
+106            		'OXYGEN CONSERVING DEVICE' = 5
+107            		'NON-REBREATHER'           = 6
+108            		'HIGH FLOW'                = 7
+109            		'BIPAP'                    = 8
+110            		'VENTILATOR'               = 9
+111            		other                      = 0
+112            		;
+113
+114            	value devnum
+115            		1 = 'NONE/MISSING'
+116        			3 = 'NASAL CANNULA'
+117        			4 = 'SIMPLE MASK'
+118        			5 = 'OXYGEN CONSERVING DEVICE'
+119        			6 = 'NON-REBREATHER'
+120        			7 = 'HIGH FLOW'
+121        			8 = 'BIPAP'
+122        			9 = 'VENTILATOR'
+123
+124            ;
+125
+126
+127            /* dataset to start with */
+128        	%let indata=derived.population_daily;
+129
+130        	data tmp.base;
+131            	set &indata (keep=siteid patepid patid epid studyid studyepid day date max_spO2 med_O2FlRt firstdevice_type lastdevice_type);
+132            	by patid epid;
+133            	if eof=0 then set &indata (firstobs=2 keep=day date max_spO2 lastdevice_type med_O2FlRt
+134                                        rename=(day=next_day date=next_date max_spO2=next_max_spO2 med_O2FlRt=next_med_O2FlRt
+135        			                    	    lastdevice_type=next_ld)) end=eof;
+136
+137              if last.epid then call missing(next_day,next_date,next_max_spO2,next_ld,next_med_O2FlRt);
+138
+139              firstdevicen = input(put(strip(upcase(firstdevice_type)), $devord.),3.);
+140        	  lastdevicen = input(put(strip(upcase(lastdevice_type)), $devord.),3.);
+141        	  nextlastdevicen=input(put(strip(upcase(next_ld)), $devord.),3.);
+142
+143            run;
+144
+145        	/* check all devices were mapped  */
+146        	title "If any = 0 then something is not mapped correctly";
+147         	proc freq data=tmp.base;
+148         		table firstdevicen lastdevicen;
+149         	run;
+150
+151        	proc sort data=tmp.base; by patid epid day; run;
+152
+153        	/* look for respiratory deterioration */
+154        	data tmp.def1;
+155        		set tmp.base;
+156
+157        		/* these will overlap patients or episodes so only use with day condition */
+158        		baseline1=lag2(firstdevicen);
+159        		baseline2=lag(firstdevicen);
+160
+161        		baseline1spO2=lag2(max_spO2);
+162        		baseline2spO2=lag(max_spO2);
+163
+164        		baselineO2FlRt_1=lag2(med_O2FlRt);
+165        		baselineO2FlRt_2=lag(med_O2FlRt);
+166
+167        		rd1=lastdevicen;
+168        		rd2=nextlastdevicen;
+169
+170        		/* last device on first baseline (rd -2) */
+171        		baseline1LD=lag2(lastdevice_type);
+172        		baseline1LDn=lag2(lastdevicen);
+173
+174        		/* rd2 could be missing but nothing can be < missing so ok */
+175        		if day ge 3 then do;
+176        			rd_day=day;
+177        			rd_date=date;
+178
+179        			/* NO DEVICE */
+180        			if baseline1=1 and baseline2=1 then do;
+181        				/* max_spO2 >= 95 -> max_spO2 < 95 */
+182        				if baseline1spO2 ge 95 and baseline2spO2 ge 95
+183        					and max(rd1,rd2)=1 and not missing(max_spO2) and not missing(next_max_spO2)
+184        					and max(max_spO2,next_max_spO2) < 95 then output;
+185
+186        				/* max_spO2 >= 95 -> max_spO2 < 95, device */
+187        				else if baseline1spO2 ge 95 and baseline2spO2 ge 95
+188        					and rd1=1 and rd2 >1 and not missing(max_spO2) and max_spO2 < 95
+189        					and rd2 > baseline1LDn then output;
+190
+191        				/* max_spO2 >= 95 -> devices */
+192        				else if baseline1spO2 ge 95 and baseline2spO2 ge 95
+193        					and rd1 > 1 and rd2 > 1 and rd2 >= rd1 and min(rd1,rd2) > baseline1LDn then output;
+194
+195        				/* max_spO2 >= 95 + missing max_spO2 -> devices */
+196        				else if baseline1spO2 ge 95 and missing(baseline2spO2)
+197        					and rd1 > 1 and rd2 > 1 and rd2 >= rd1 and min(rd1,rd2) > baseline1LDn then output;
+198
+199        				/* max_spO2 < 95 or missing -> devices */
+200        				else if (missing(baseline1spO2) or (baseline1spO2 ge 90 and baseline1spO2 lt 95))
+201        					and (baseline2spO2 ge 90 or missing(baseline2spO2))
+202        					and rd1 > 1 and rd2 > 1 and rd2 >= rd1 and min(rd1,rd2) > baseline1LDn then output;
+203
+204        			end;
+205
+206        			/* NASAL CANNULA,lower device ->  */
+207        			/* When one baseline device is NONE, only use flowrate from NASAL CANNULA day*/
+208        			/* [CM20210219] max_spO2 can be missing in this case but if not missing
+209        			   has to be >= 90 */
+210        			else if baseline1=3 and baseline2=1 and (missing(baseline2spO2) or baseline2spO2 >= 90) then do;
+211        				med_O2FlRt_ch=med_O2FlRt-baselineO2FlRt_1;
+212        				/* NASAL CANNULA,NASAL CANNULA */
+213        				if rd1=3 and rd2=3 and med_O2FlRt-baselineO2FlRt_1 ge 3 and next_med_O2FlRt-baselineO2FlRt_1 ge 3 then output;
+214
+215        				/* NASAL CANNULA,higher device */
+216        				else if rd1=3 and rd2 > 3 and med_O2FlRt-baselineO2FlRt_1 ge 3 and rd2 > baseline1LDn then output;
+217
+218        				/* higher devices */
+219        				else if rd1 > 3 and rd2 > 3 and rd2 >= rd1 and min(rd1,rd2) > baseline1LDn then do;
+220        					med_O2FlRt_ch=.;
+221        					output;
+222        				end;
+223        			end;
+224
+225        			/* NASAL CANNULA,NASAL CANNULA -> */
+226        			else if baseline1=3 and baseline2=3 and baselineO2FlRt_1 ge baselineO2FlRt_2 then do;
+227        				med_O2FlRt_ch=med_O2FlRt-baselineO2FlRt_1;
+228        				/* NASAL CANNULA,NASAL CANNULA */
+229        				if rd1=3 and rd2=3 and med_O2FlRt-baselineO2FlRt_1 ge 3 and next_med_O2FlRt-baselineO2FlRt_1 ge 3 then output;
+230
+231        				/* NASAL CANNULA,higher device */
+232        				else if rd1=3 and rd2 > 3 and med_O2FlRt-baselineO2FlRt_1 ge 3 and rd2 > baseline1LDn then output;
+233
+234        				/* higher devices*/
+235        				else if rd1 >3 and rd2 >3 and rd2 >= rd1 and min(rd1,rd2) > baseline1LDn then do;
+236        					med_O2FlRt_ch=.;
+237        					output;
+238        				end;
+239        			end;
+240
+241        			/* SIMPLE MASK, lower device -> */
+242        			/* [CM20210219] max_spO2 can be missing in this case but if not missing
+243        			   has to be >= 90 */
+244        			else if baseline1=4 and (baseline2=3 or (baseline2=1 and (missing(baseline2spO2) or baseline2spO2 >= 90))) then do;
+245        				med_O2FlRt_ch=med_O2FlRt-baselineO2FlRt_1;
+246        				/* SIMPLE MASK,SIMPLE MASK */
+247        				if rd1=4 and rd2=4 and med_O2FlRt-baselineO2FlRt_1 ge 4 and next_med_O2FlRt-baselineO2FlRt_1 ge 4 then output;
+248
+249        				/* SIMPLE MASK,higher device */
+250        				else if rd1=4 and rd2 > 4 and med_O2FlRt-baselineO2FlRt_1 ge 4 and rd2 > baseline1LDn then output;
+251
+252        				/* higher devices */
+253        				else if rd1 >4 and rd2 >4 and rd2 >= rd1 and min(rd1,rd2) > baseline1LDn then do;
+254        					med_O2FlRt_ch=.;
+255        					output;
+256        				end;
+257        			end;
+258
+259        			/* SIMPLE MASK,SIMPLE MASK ->  */
+260        			else if baseline1=4 and baseline2=4 and baselineO2FlRt_1 ge baselineO2FlRt_2 then do;
+261        				med_O2FlRt_ch=med_O2FlRt-baselineO2FlRt_1;
+262        				/* SIMPLE MASK,SIMPLE MASK*/
+263        				if rd1=4 and rd2=4 and med_O2FlRt-baselineO2FlRt_1 ge 4 and next_med_O2FlRt-baselineO2FlRt_1 ge 4 then output;
+264
+265        				/* SIMPLE MASK,higher device */
+266        				else if rd1=4 and rd2 > 4 and med_O2FlRt-baselineO2FlRt_1 ge 4 and rd2 > baseline1LDn then output;
+267
+268        				/* higher devices */
+269        				else if rd1 >4 and rd2 >4 and rd2 >= rd1 and min(rd1,rd2) > baseline1LDn then do;
+270        					med_O2FlRt_ch=.;
+271        					output;
+272        				end;
+273        			end;
+274
+275
+276        			/* baseline same or improvement -> higher device */
+277        			else if baseline1 >=3
+278        				and baseline1 >= baseline2 /* same or improvement*/
+279        				and (baseline2 >1 or (baseline2=1 and (missing(baseline2spO2) or baseline2spO2 >= 90))) /* for NONE spO2 either missing or >= 90 */
+280        				and max(baseline1,baseline2) < min(rd1,rd2)
+281        				and rd2 >= rd1 and min(rd1,rd2) > baseline1LDn
+282        					then output;
+283
+284
+285        		end;
+286        		format baseline1 baseline2 /* blnum.*/ rd1 rd2 baseline1LDn devnum.
+287        		       rd_date MMDDYY10.;
+288        	run;
+289
+290        	/* exclude patients with last device = VENT on baseline day 1 (rd -2) */
+291        	data tmp.def1_2;
+292        		set tmp.def1;
+293        		if strip(baseline1LD) ne "VENTILATOR";
+294        	run;
+295
+296        	%if &debug=Y %then %do;
+297        		title1 "none -> none";
+298        		title2 "max should be < 95";
+299        		proc means data=tmp.def1_2 nolabels maxdec=2 n nmiss min max;
+300        			where rd1=1 and rd2=1;
+301        			var max_spO2 next_max_spO2;
+302        		run;
+303
+304        		title1 "none -> none, NC";
+305        		title2 "max should be < 95";
+306        		proc means data=tmp.def1_2 nolabels maxdec=2 n nmiss min max;
+307        			where rd1=1 and rd2=3;
+308        			var max_spO2;
+309        		run;
+310
+311        		proc print data=tmp.def1_2;
+312        			where rd1=1 and rd2=1 and max_spO2 > 95;
+313        		run;
+314
+315        		title "nasal cannula -> nasal cannula";
+316        		proc means data=tmp.def1_2 nolabels maxdec=2;
+317        			where rd1=3 and rd2=3;
+318        			var med_O2FlRt_ch;
+319        		run;
+320
+321        		proc print data=tmp.def1_2;
+322        			where baseline1=3 and baseline2 <= 3 and rd1=3 and rd2=3 and next_med_O2FlRt lt med_O2FlRt;
+323        			var patid epid baseline1 baseline2 rd1 rd2 med_O2FlRt baselineO2FlRt_1 baselineO2FlRt_2 next_med_O2FlRt;
+324        		run;
+325
+326        		title "simple mask -> simple mask";
+327        		proc means data=tmp.def1_2 nolabels maxdec=2;
+328        			where rd1=4 and rd2=4;
+329        			var med_O2FlRt_ch;
+330        		run;
+331        	%end;
+332
+333        	/* print crosstab of RD devices */
+334        	%if %length(&devicefile) > 0 %then %do;
+335        		/* should have no missing */
+336        		ods excel file="&devicefile";
+337        			proc freq data=tmp.def1_2;
+338        				table baseline1*baseline2*rd1*rd2 / list nocum;
+339        			run;
+340
+341        			proc means n nmiss min max;
+342        				where baseline1=1 or baseline2=1;
+343        				var baseline1spO2 baseline2spO2 max_spO2 next_max_spO2;
+344        			run;
+345
+346        			proc freq data=tmp.def1_2;
+347        				where baseline1=1 or baseline2=1 or rd1=1 or rd2=1;
+348        				table baseline1*baseline1spO2*baseline2*baseline2spO2*rd1*max_spO2*rd2*next_max_spO2 / missing list nocum;
+349        			run;
+350
+351
+352        		ods excel close;
+353        	%end;
+354
+355        	proc sort data=tmp.def1_2; by patepid rd_day; run;
+356
+357        	/* calculate days between multiple events per hospital episode */
+358        	/* data tmp.def1_2 ;
+359        		set tmp.def1;
+360        		by patepid;
+361
+362        		diff=day-lag(day);
+363
+364        		if first.patepid or patepid ne lag(patepid) then call missing(diff);
+365
+366        	run;*/
+367
+368        	/* add def1 identifier */
+369        	data tmp.def1_3 ;
+370        		set tmp.def1_2;
+371        		def1ID+1;
+372        		by patepid;
+373
+374
+375        		if first.patepid then def1ID=1;
+376
+377        	run;
+378
+379
+380        	/* final dataset; one record per respiratory deterioration event */
+381        	proc sql;
+382        		create table derived.nvhap_def1 as
+383        		select siteid, patepid, patid, epid, studyid, studyepid,
+384        		       def1ID label= 'Candidate Definition #1 ID',
+385        		       rd_day as def1_start label='Candidate Definition #1 Start Day',
+386        		       rd_day+1 as def1_end label='Candidate Definition #1 End Day',
+387        		       rd_date as def1_startDT label='Candidate Definition #1 Start Date' format=MMDDYY10.,
+388        		       rd_date+1 as def1_endDT label='Candidate Definition #1 End Date' format=MMDDYY10.,
+389        		       put(baseline1, devnum.) as baseline1 label='Baseline Day 1 Device',
+390        		       put(baseline2, devnum.) as baseline2 label='Baseline Day 2 Device',
+391        		       put(rd1, devnum.) as rd1 label='Respiratory Deterioration Day 1 Device',
+392        		       put(rd2, devnum.) as rd2 label='Respiratory Deterioration Day 2 Device',
+393        		       baseline1spO2 label='Baseline Day 1 Max Sp02',
+394        		       baseline2spO2 label='Baseline Day 2 Max Sp02',
+395        		       max_spO2 as rd1_max_spO2 label='Respiratory Deterioration Day 1 Max Sp02',
+396        		       next_max_spO2 as rd2_max_spO2 label='Respiratory Deterioration Day 2 Max Sp02',
+397        		       baselineO2FlRt_1 as baseline1_med_O2FlRt label='Baseline Day 1 Median Oxygen Flow Rate',
+398        		       baselineO2FlRt_2 as baseline2_med_O2FlRt label='Baseline Day 2 Median Oxygen Flow Rate',
+399        		       med_O2FlRt as rd1_med_O2FlRt label='Respiratory Deterioration Day 1 Median Oxygen Flow Rate',
+400        		       next_med_O2FlRt as rd2_med_O2FlRt label='Respiratory Deterioration Day 2 Median Oxygen Flow Rate',
+401        		       med_O2FlRt_ch label='Median Oxygen Flow Rate Change from baseline'
+402        		from tmp.def1_3
+403        		/* where missing(diff) or diff >14*/
+404        		order by patepid,def1ID;
+405
+406
+407             title "N def1 events";
+408            select count(*)
+409            from derived.nvhap_def1 ;
+410        	quit;
+411
+412        	title;
+413        	proc contents data=derived.nvhap_def1 varnum;
+414        	run;
+415
+416        	 /* delete all temporary datasets */
+417        	%if &debug=N %then %do;
+418        		proc datasets library=tmp kill;
+419        		run;
+420        	%end;
+421
+422            %put ********END OF MACRO: &program********;
+423        %mend;
+424
+425
+426        %nvhap_def1();
+=====> MACRO CALLED: nvhap_def1_v05
+NOTE: DATA _null_
+
+
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: PROC FORMAT library=WORK
+
+NOTE: FORMAT $devord defined (10 ranges).
+NOTE: FORMAT devnum defined (8 ranges).
+NOTE: DATA TMP.BASE
+
+
+NOTE: There were 27 observations read from the data set DERIVED.POPULATION_DAILY.
+NOTE: There were 26 observations read from the data set DERIVED.POPULATION_DAILY.
+NOTE: The data set TMP.BASE has 27 observations and 20 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: PROC FREQ
+NOTE: PROC FREQ statement used.
+NOTE: PROC SORT data=TMP.BASE
+
+NOTE: There were 27 observations read from the data set TMP.BASE.
+NOTE: The data set TMP.BASE has 27 observations and 20 variables.
+NOTE: PROC SORT statement used.
+NOTE: DATA TMP.DEF1
+
+NOTE: A missing value is less than every number, so comparisons were true for missing
+      values. To leave them out, write "not missing(x) and" before the comparison.
+      Each place is given by: (Number of times) at (Line):(Column).
+
+NOTE: There were 27 observations read from the data set TMP.BASE.
+NOTE: The data set TMP.DEF1 has 5 observations and 33 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: DATA TMP.DEF1_2
+
+
+NOTE: There were 5 observations read from the data set TMP.DEF1.
+NOTE: The data set TMP.DEF1_2 has 5 observations and 33 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: PROC SORT data=TMP.DEF1_2
+
+NOTE: There were 5 observations read from the data set TMP.DEF1_2.
+NOTE: The data set TMP.DEF1_2 has 5 observations and 33 variables.
+NOTE: PROC SORT statement used.
+NOTE: DATA TMP.DEF1_3
+
+
+NOTE: There were 5 observations read from the data set TMP.DEF1_2.
+NOTE: The data set TMP.DEF1_3 has 5 observations and 34 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: PROC SQL 
+
+NOTE: Table DERIVED.NVHAP_DEF1 created, with 5 rows and 24 columns.
+NOTE: PROC SQL statement used.
+NOTE: PROC CONTENTS data=DERIVED.NVHAP_DEF1
+
+NOTE: PROC DATASETS library=TMP
+
+NOTE: 
+                       Directory
+
+       Libref             TMP
+       Engine             PARQUET
+       Physical Name      ././tmp
+
+       #    Name                             Member Type
+       ----------------------------------------------------
+       1    BASE                             DATA
+       2    DEF1                             DATA
+       3    DEF1_2                           DATA
+       4    DEF1_3                           DATA
+
+NOTE: Deleting TMP.BASE (memtype=DATA).
+NOTE: Deleting TMP.DEF1 (memtype=DATA).
+NOTE: Deleting TMP.DEF1_2 (memtype=DATA).
+NOTE: Deleting TMP.DEF1_3 (memtype=DATA).
+********END OF MACRO: nvhap_def1_v05********
+NOTE: PROC DATASETS library=TMP
+
+NOTE: 
+                       Directory
+
+       Libref             TMP
+       Engine             PARQUET
+       Physical Name      ././tmp
+
+       (no members)
+
