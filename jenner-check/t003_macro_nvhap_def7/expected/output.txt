@@ -1,0 +1,65 @@
+                                                   The Jenner System             05:41 Wednesday, December 2, 2026     1
+
+Created on January 1, 2020 at 12:00:00 PM
+By nvhap_def7_v02
+                                        Patients meeting def 1 & def 2 criteria                                        2
+                                                                                 05:41 Wednesday, December 2, 2026
+
+                                                  The MEANS Procedure
+
+                        Variable     N    N Miss         Minimum         Maximum          Median
+                        ------------------------------------------------------------------------
+                        min_wbc     10         0            3.50            6.00            5.50
+                        max_wbc     10         0            7.00           13.50            8.50
+                        max_temp    10         0           97.90          102.00           98.95
+                        ------------------------------------------------------------------------
+
+                                                     N Def 7 Events              05:41 Wednesday, December 2, 2026     3
+
+
+--------
+       3
+                                                   The Jenner System             05:41 Wednesday, December 2, 2026     4
+
+                                                 The CONTENTS Procedure
+
+                          Data Set Name        DERIVED.NVHAP_DEF7     Observations          3
+                          Member Type          DATA                   Variables             14
+                          Engine               PARQUET                Indexes               0
+                          Created              12/02/2026 05:41:27    Deleted Observations  0
+                          Last Modified        12/02/2026 05:41:27    Compressed            NO
+                          Protection                                  Sorted                NO
+                          Data Set Type
+                          Label                NV-HAP Candidate Definition #7
+                          Encoding             utf-8  Unicode (UTF-8)
+
+
+                                           Engine/Host Dependent Information
+
+                                   Filename           ././derived/nvhap_def7.parquet
+                                   Release Created    1.5.132
+                                   Host Created       LINUX
+                                   Inode Number       10643334
+                                   Access Permission  rw-r--r--
+                                   File Size (bytes)  8426
+
+
+                                               Variables in Creation Order
+
+                   #    Variable        Type    Len    Format       Label
+
+                   1    siteid          Char      4
+                   2    patepid         Char      8
+                   3    patid           Char      6
+                   4    epid            Num       8
+                   5    def1ID          Num       8
+                   6    def1_start      Num       8
+                   7    def2_start      Num       8
+                   8    def7_start      Num       8                 Candidate Definition #7 Start Day
+                   9    def7_end        Num       8                 Candidate Definition #7 End Day
+                  10    def1_startDT    Num       8    DATE9.
+                  11    def2_startDT    Num       8    DATE9.
+                  12    def7_startDT    Num       8    MMDDYY10.    Candidate Definition #7 Start Date
+                  13    enc_death       Num       8
+                  14    con_abxdays     Num       8
+

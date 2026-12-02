@@ -1,0 +1,18 @@
+{
+  "_captured_at": "2026-12-02T05:41:28.680628Z",
+  "_captured_run_id": "r_1e9f76d760114d25b7392318183b0d6b",
+  "status": "ok",
+  "exit_code": 0,
+  "log_contains": [
+    "NOTE: Table DERIVED.NVHAP_DEF9 created",
+    "MACRO CALLED: nvhap_def9_v02"
+  ],
+  "log_does_not_contain": [
+    "ERROR:",
+    "[JENNER-ERROR"
+  ],
+  "diagnostics": {
+    "parse_warnings": [],
+    "runtime_warnings": []
+  }
+}

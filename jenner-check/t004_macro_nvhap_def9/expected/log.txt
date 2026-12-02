@@ -1,0 +1,249 @@
+1          options obs=100; /* cap input rows for the captured run */
+NOTE: Option OBS changed to 100.
+2          options dlcreatedir;
+3
+4          /* libnames used by the macro: tmp = scratch, derived = inputs/outputs */
+5          libname tmp "./tmp";
+NOTE: Library TMP assigned path=./tmp.
+6          libname derived "./derived";
+NOTE: Library DERIVED was created.
+NOTE: Library DERIVED assigned path=./derived.
+7
+8          /* mock derived.nvhap_def2 (normally produced by nvhap_def2): one row per def1/def2 event */
+9          data derived.nvhap_def2;
+10           infile datalines dlm='|' dsd truncover;
+11           length siteid $4 patepid $8 patid $6;
+12           input siteid $ patepid $ patid $ epid def1ID def1_start def1_startDT def2_start def2_startDT enc_death con_abxdays;
+13           format def1_startDT def2_startDT date9.;
+14           datalines;
+20         ;
+21         run;
+NOTE: DATA DERIVED.NVHAP_DEF2
+
+NOTE: Processing inline DATALINES (5 lines)
+
+NOTE: The data set DERIVED.NVHAP_DEF2 has 5 observations and 11 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+22
+23         /* mock derived.population_daily: one row per patient-day (only the columns this macro reads) */
+24         data derived.population_daily;
+25           infile datalines dlm='|' dsd truncover;
+26           length patepid $8;
+27           input patepid $ day date max_temp max_wbc min_wbc chest_imaging pul_specimen;
+28           format date date9.;
+29           datalines;
+40         ;
+41         run;
+NOTE: DATA DERIVED.POPULATION_DAILY
+
+NOTE: Processing inline DATALINES (10 lines)
+
+NOTE: The data set DERIVED.POPULATION_DAILY has 10 observations and 8 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+42
+43         /***************************************************************************************/
+44         /* PURPOSE:       Macro to create dataset with NV-HAP candidate definition #9 population:
+45         /*                Meets Def1 and Def2 w/ either chest imaging or pulmonary culture and
+46         /*                either WBC or fever critera.
+47         /* AUTHOR:        Cara McKenna
+48         /* CREATION DATE: 11/15/19
+49         /*---------------------------------------------------------------------------------------
+50         /* PARAMETERS:    tempunit (r): Temperature unit of measurement
+51         /*                                F: Fahrenheit
+52         /*                                C: Celsius
+53         /*                wbcunit  (r): WBC unit of measurement
+54         /*                                mm3: cells per cubic millimeter e.g. 12,000
+55         /*                                kmm3: thousand cells per cubic millimeter e.g. 12
+56         /*
+57         /*---------------------------------------------------------------------------------------
+58         /*  CHANGE LOG:
+59         /*
+60         /*   Version   Date       Initials	 Comment
+61         /*   -------   --------   --------   ----------------------------------------------------
+62         /*   1.0       11/15/19   CM         Initial Version.
+63         /*
+64         /*   2.0       02/05/2021 CM         Added def1ID. Output def1_startDT,def2_startDT,
+65         /*                                   def9_startDT.
+66         /***************************************************************************************/
+67         %macro nvhap_def9(tempunit=,wbcunit=,debug=N);
+68
+69         	%let version=02;
+70         	%let program=nvhap_def9_v&version;
+71         	%put =====> MACRO CALLED: &program;
+72
+73         	data _null_;
+74               title;
+75               file print;
+76               put "Created on %sysfunc(date(),worddate.) at %sysfunc(time(),timeampm.)";
+77               put "By &program";
+78             run;
+79
+80
+81           	/* get temp, wbc, and chest_imaging from day=def1_start and day=def1_start+1*/
+82           	proc sql;
+83           		create table tmp.def9_rdday as
+84           			select a.*, b.day, b.date, b.max_temp, b.max_wbc, b.min_wbc, b.chest_imaging, b.pul_specimen
+85           			from derived.nvhap_def2 as a left join derived.population_daily as b
+86           			on a.patepid=b.patepid and (b.day=a.def1_start or b.day=def1_start+1)
+87           			order by patepid, def1ID, /* def1_start,*/ day;
+88           	quit;
+89
+90           	title "Patients meeting def 1 & def 2 criteria";
+91           	proc means data=tmp.def9_rdday n nmiss min max median maxdec=2 nolabels;
+92           		var min_wbc max_wbc max_temp;
+93           	run;
+94
+95           	/* dataset tmp.def9_rdday has 2 records per def1_start */
+96         	data tmp.nvhap_def9_1;
+97         		set tmp.def9_rdday;
+98         		by patepid def1ID /* def1_start*/;
+99
+100        		retain def9_start def9_end def9_startDT;
+101
+102
+103        		/* convert celsius to fahrenheit */
+104        		%if %upcase(&tempunit)=C %then %do;
+105        			max_Ftemp = 1.8*max_temp + 32;
+106        		%end;
+107        		%else %do;
+108        			max_Ftemp = max_temp;
+109        		%end;
+110
+111        		%if %upcase(&wbcunit)=MM3 %then %do;
+112        			K_min_wbc= min_wbc/1000;
+113        			K_max_wbc= max_wbc/1000;
+114        		%end;
+115        		%else %do;
+116        			K_min_wbc= min_wbc;
+117        			K_max_wbc= max_wbc;
+118        		%end;
+119
+120        		if max_Ftemp > 100.4 or K_max_wbc > 12 or (not missing(K_min_wbc) and K_min_wbc < 4) then temp_wbc=1;
+121        		if chest_imaging=1 or pul_specimen=1 then image_spec=1;
+122
+123        		lag_tmpwbc=lag(temp_wbc);
+124        		lag_imagespec=lag(image_spec);
+125
+126        		if first.def1ID then do;
+127        			call missing(def9_start,def9_end,def9_startDT,lag_tmpwbc,lag_imagespec);
+128        			if image_spec=1 and temp_wbc=1 then do;
+129        				def9_start=day;
+130        				def9_end=day;
+131        				def9_startDT=date;
+132        				output;
+133        			end;
+134        			else if image_spec=1 or temp_wbc=1 then do;
+135        				def9_start=day;
+136        				def9_startDT=date;
+137        			end;
+138        		end;
+139        		else if missing(def9_end) and (image_spec=1 or lag_imagespec=1) and (temp_wbc=1 or lag_tmpwbc=1) then do;
+140        			if missing(def9_start) then do;
+141        				def9_start=day;
+142        				def9_startDT=date;
+143        			end;
+144        			def9_end=day;
+145        			output;
+146        		end;
+147
+148        		format def9_startDT MMDDYY10.;
+149
+150        		label def9_start = "Candidate Definition #9 Start Day"
+151        		      def9_end   = "Candidate Definition #9 End Day"
+152        		      def9_startDT = "Candidate Definition #9 Start Date";
+153        	run;
+154
+155        	proc sort data=tmp.nvhap_def9_1 nodupkey; by patepid def1_start def9_start; run;
+156
+157        	proc sql;
+158        		create table derived.nvhap_def9 (label="NV-HAP Candidate Definition #9") as
+159        		select siteid, patepid, patid, epid, def1ID, def1_start, def2_start, def9_start, def9_end,
+160        					def1_startDT,def2_startDT,def9_startDT,enc_death, con_abxdays
+161        		from tmp.nvhap_def9_1
+162        		order by patepid, def1ID;
+163
+164        		title "N Def 9 Events";
+165        		select count(*)
+166        		from derived.nvhap_def9;
+167        	quit ;
+168        	title;
+169
+170        	proc contents data=derived.nvhap_def9 varnum;
+171        	run;
+172
+173        	/* delete all temporary datasets */
+174        	%if &debug=N %then %do;
+175            	proc datasets library=tmp kill;
+176              	run;
+177            %end;
+178
+179            %put ********END OF MACRO: &program********;
+180
+181        %mend nvhap_def9;
+182
+183        %nvhap_def9(tempunit=F,wbcunit=kmm3);
+=====> MACRO CALLED: nvhap_def9_v02
+NOTE: DATA _null_
+
+
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: PROC SQL 
+
+NOTE: Table TMP.DEF9_RDDAY created, with 10 rows and 18 columns.
+NOTE: PROC SQL statement used.
+NOTE: PROC MEANS
+NOTE: PROC MEANS statement used.
+NOTE: DATA TMP.NVHAP_DEF9_1
+
+
+NOTE: There were 10 observations read from the data set TMP.DEF9_RDDAY.
+NOTE: The data set TMP.NVHAP_DEF9_1 has 3 observations and 28 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: PROC SORT data=TMP.NVHAP_DEF9_1
+
+NOTE: There were 3 observations read from the data set TMP.NVHAP_DEF9_1.
+NOTE: 0 observations with duplicate key values were deleted.
+NOTE: The data set TMP.NVHAP_DEF9_1 has 3 observations and 28 variables.
+NOTE: PROC SORT statement used.
+NOTE: PROC SQL 
+
+NOTE: Table DERIVED.NVHAP_DEF9 created, with 3 rows and 14 columns.
+NOTE: PROC SQL statement used.
+NOTE: PROC CONTENTS data=DERIVED.NVHAP_DEF9
+
+NOTE: PROC DATASETS library=TMP
+
+NOTE: 
+                       Directory
+
+       Libref             TMP
+       Engine             PARQUET
+       Physical Name      ././tmp
+
+       #    Name                             Member Type
+       ----------------------------------------------------
+       1    DEF9_RDDAY                       DATA
+       2    NVHAP_DEF9_1                     DATA
+
+NOTE: Deleting TMP.DEF9_RDDAY (memtype=DATA).
+NOTE: Deleting TMP.NVHAP_DEF9_1 (memtype=DATA).
+********END OF MACRO: nvhap_def9_v02********
+NOTE: PROC DATASETS library=TMP
+
+NOTE: 
+                       Directory
+
+       Libref             TMP
+       Engine             PARQUET
+       Physical Name      ././tmp
+
+       (no members)
+

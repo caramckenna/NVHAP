@@ -1,0 +1,481 @@
+1          options obs=100; /* cap input rows for the captured run */
+NOTE: Option OBS changed to 100.
+2          options dlcreatedir;
+3
+4          /* libnames used by the macros: tmp = scratch, derived = outputs */
+5          libname tmp "./tmp";
+NOTE: Library TMP assigned path=./tmp.
+6          libname derived "./derived";
+NOTE: Library DERIVED was created.
+NOTE: Library DERIVED assigned path=./derived.
+7
+8          /* counts of the diagnosis columns in the mock episode data (the macro reads these back from sashelp.vcolumn) */
+9          %let Nadx=1;
+10         %let Ndx=2;
+11
+12         /* mock episode-level input: one row per admission */
+13         data work.episodes;
+14           length patid $6 gender $8 admitting_diagnosis_1 $8 diagnosis_1 diagnosis_2 $8 diagnosis_code_type $4;
+15           input patid $ admission_date :date9. discharge_date :date9. enc_age gender $ enc_death
+16                 admitting_diagnosis_1 $ diagnosis_1 $ diagnosis_2 $;
+17           diagnosis_code_type='I10';
+18           format admission_date discharge_date date9.;
+19           datalines;
+29         ;
+30         run;
+NOTE: DATA WORK.EPISODES
+
+NOTE: Processing inline DATALINES (9 lines)
+
+NOTE: The data set WORK.EPISODES has 9 observations and 10 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+31
+32         /* mock daily-level input: one row per patient-day */
+33         data work.daily;
+34           length patid $6 service_group $12 firstdevice_type lastdevice_type $24;
+35           input patid $ date :date9. service_group $ firstdevice_type $ lastdevice_type $;
+36           format date date9.;
+37           datalines;
+75         ;
+76         run;
+NOTE: DATA WORK.DAILY
+
+NOTE: Processing inline DATALINES (37 lines)
+
+NOTE: The data set WORK.DAILY has 37 observations and 5 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+77
+78         /***************************************************************************************/
+79         /* PURPOSE:       Macro to create daily NV-HAP study population datasets.
+80         /* AUTHOR:        Cara McKenna
+81         /* CREATION DATE: 11/21/19
+82         /*---------------------------------------------------------------------------------------
+83         /* PARAMETERS:    r=required o=optional
+84         /*
+85         /*                episode    (r): Input episode dataset, with or without libname
+86         /*                daily      (r): Input daily dataset, , with or without libname
+87         /*                studyidpfx (o): Character prefix to add to patid to create unique study
+88         /*                                identifier for combining data. If omitted patid is
+89         /*                                used as studyid.
+90         /*---------------------------------------------------------------------------------------
+91         /*  CHANGE LOG:
+92         /*
+93         /*   Version   Date       Initials   Comment
+94         /*   -------   --------   --------   ----------------------------------------------------
+95         /*   1.0       11/21/19   CM         Initial Version.
+96         /***************************************************************************************/
+97
+98         %macro study_population(episode=,daily=,studyidpfx=,debug=N);
+99
+100        	%let version=01;
+101          %let program=nvhap_study_population_v&version;
+102          %put =====> MACRO CALLED: &program;
+103
+104          data _null_;
+105              title;
+106              file print;
+107              put "Created on %sysfunc(date(),worddate.) at %sysfunc(time(),timeampm.)";
+108              put "By &program";
+109          run;
+110
+111          /* parse libname and datasets  */
+112          %if %index(&episode,%str(.)) > 0 %then %do;
+113            %let lib=%scan(&episode,1,%str(.));
+114            %let epdsn=%scan(&episode,2,%str(.));
+115          %end;
+116          %else %do;
+117            %let lib=WORK;
+118            %let epdsn=&episode;
+119          %end;
+120
+121          %put &=lib;
+122          %put &=epdsn;
+123
+124          proc sql;
+125            title "Nobs &episode";
+126            select count(*)
+127            from &episode;
+128
+129            title "Nobs &daily";
+130            select count(*)
+131            from &daily;
+132
+133          quit;
+134          title;
+135
+136          proc sort data=&episode out=tmp.in_episode; by patid admission_date;
+137          run;
+138
+139          /* add episode indicator and create studyid */
+140          data tmp.episode;
+141            set tmp.in_episode;
+142            epid+1;
+143            by patid;
+144
+145            if first.patid then epid=1;
+146
+147            patepid=catx('-',patid,epid);
+148
+149            %if %length(&studyidpfx) > 0 %then %do;
+150              studyid=cats("&studyidpfx",patid);
+151              studyepid=catx('-',studyid,epid);
+152            %end;
+153            %else %do;
+154              studyid=patid;
+155              studyepid=patepid;
+156            %end;
+157
+158            hosplos=discharge_date-admission_date+1;
+159
+160            label epid= "Hospitalization Episode Identifier"
+161                  patepid = "Patient-Hospitalization Identifier"
+162                  studyid = "Study Patient Identifier"
+163                  studyepid = "Study Patient-Hospitalization Identifier"
+164                  hosplos   = "Hospital Length of Stay";
+165
+166          run;
+167
+168          %if &debug=Y %then %do;
+169            proc print data= tmp.episode (obs=10);
+170              var patid epid patepid studyid studyepid hosplos;
+171            run;
+172          %end;
+173
+174
+175          proc sort data=&daily out=in_daily; by patid date;
+176          run;
+177
+178          /* create hospital day */
+179          data tmp.daily1;
+180            set in_daily;
+181            retain day 1;
+182
+183            if patid ne lag(patid) or date ne lag(date)+1 then day=1;
+184            else day=day+1;
+185           run;
+186
+187          /* add study and episode ids to daily dataset */
+188          proc sql;
+189            create table tmp.daily2 as
+190            select b.studyepid, b.studyid, b.patepid, b.epid, a.*
+191            from tmp.daily1 as a left join tmp.episode as b
+192            on a.patid=b.patid and a.date between b.admission_date and b.discharge_date
+193            order by studyid, epid, day;
+194          quit;
+195
+196          %if &debug=Y %then %do;
+197            proc print data=tmp.daily2 (obs=40);
+198              var patid epid date day studyepid ;
+199            run;
+200          %end;
+201
+202          /* get number of dx vars */
+203          proc sql noprint;
+204            /* select count(name)
+205            into :Npdx trimmed
+206            from sashelp.vcolumn
+207            where upcase(libname)="INDATA" and upcase(memname)="%upcase(&episode)"
+208                  and upcase(name) like 'PRINCIPLE_DIAGNOSIS_%';
+209        */
+210            select count(name)
+211            into :Nadx trimmed
+212            from sashelp.vcolumn
+213            where upcase(libname)="%upcase(&lib)" and upcase(memname)="%upcase(&epdsn)"
+214                  and upcase(name) like 'ADMITTING_DIAGNOSIS_%';
+215
+216            select count(name)
+217            into :Ndx trimmed
+218            from sashelp.vcolumn
+219            where upcase(libname)="%upcase(&lib)" and upcase(memname)="%upcase(&epdsn)"
+220                  and upcase(name) like 'DIAGNOSIS_%' and upcase(name) ne 'DIAGNOSIS_CODE_TYPE';
+221          quit;
+222
+223          /* %put &=Npdx;*/
+224          %put &=Nadx;
+225          %put &=Ndx;
+226
+227
+228         /* count number of non-missing dxs; create dataset of patients with 0 dxs*/
+229          data tmp.dx_0;
+230              set tmp.episode (keep=patepid admitting_diagnosis_: /* principle_diagnosis_:*/ diagnosis_:) ;
+231
+232              array d admitting_diagnosis_1-admitting_diagnosis_&Nadx /* principle_diagnosis_1-principle_diagnosis_&Npdx */
+233                      diagnosis_1-diagnosis_&Ndx;
+234              dxct=0;
+235              do i=1 to dim(d);
+236                  if not missing(d{i}) then dxct+1;
+237              end;
+238
+239              if dxct=0 then output;
+240          run;
+241
+242
+243          /* remove study exclusions */
+244          proc sql;
+245            title "N episodes with 0 dxs";
+246            select count(distinct patepid)
+247            from tmp.dx_0;
+248
+249            create table lookup_svc_exc as
+250            select distinct patepid
+251            from tmp.daily2
+252            where upcase(service_group)='EXCLUDE';
+253
+254            title "N episodes service_group=EXCLUDE";
+255            select count(distinct patepid)
+256            from lookup_svc_exc;
+257
+258            create table day2psyc as
+259            select distinct patepid
+260            from tmp.daily2
+261            where day=2 and upcase(service_group)="PSYCHIATRY"
+262            order by patepid;
+263
+264            title "N episodes day2 service_group=PSYCHIATRY";
+265            select count(*)
+266            from day2psyc;
+267
+268            /* remove service=exclude */
+269            create table tmp.episode_exc_1 as
+270            select *
+271            from tmp.episode
+272            where patepid not in (select patepid from lookup_svc_exc)
+273            order by patepid;
+274
+275            /* remove day2 service_group=PSYCHIATRY */
+276            create table tmp.episode_exc_2 as
+277            select *
+278            from tmp.episode_exc_1
+279            where patepid not in (select patepid from day2psyc)
+280            order by patepid;
+281
+282            /* remove 0 dxs */
+283            create table tmp.episode_exc_3 as
+284            select *
+285            from tmp.episode_exc_2
+286            where patepid not in (select patepid from tmp.dx_0)
+287            order by patepid;
+288
+289            title "N episodes age < 18 or gender exclusion";
+290            select count(*)
+291            from tmp.episode
+292            where enc_age lt 18 or missing(gender) or upcase(gender) = 'UNKNOWN' ;
+293
+294            create table tmp.episode_exc_4 as
+295            select *
+296            from tmp.episode_exc_3
+297            where enc_age ge 18 and not missing(gender) and upcase(gender) ne 'UNKNOWN'
+298              and hosplos ge 3;
+299
+300
+301            create table derived.population_daily as
+302            select *
+303            from tmp.daily2
+304            where patepid in (select patepid from tmp.episode_exc_4)
+305            order by patid, epid, day;
+306
+307            title "Nobs derived.population_daily (all exclusions removed, hosplos >=3)";
+308            select count(*)
+309            from derived.population_daily;
+310
+311        quit;
+312
+313          /* add dxct var */
+314          data tmp.episode_exc_5;
+315            set tmp.episode_exc_4;
+316
+317            array d admitting_diagnosis_1-admitting_diagnosis_&Nadx /* principle_diagnosis_1-principle_diagnosis_&Npdx*/
+318                      diagnosis_1-diagnosis_&Ndx;
+319              dxct=0;
+320              do i=1 to dim(d);
+321                if not missing(d{i}) then dxct+1;
+322              end;
+323
+324              label dxct = "Count of non-missing dx vars";
+325
+326              drop i;
+327          run;
+328
+329          proc sort data=tmp.episode_exc_5 out=derived.population_episode; by patid epid; run;
+330
+331          title "Nobs derived.population_episode (all exclusions removed, hosplos >=3)";
+332          proc sql;
+333            select count(*)
+334            from derived.population_episode
+335          quit;
+336
+337          /* some checks */
+338          proc means data=derived.population_episode maxdec=2 nolabels;
+339            var enc_age hosplos dxct ;
+340          run;
+341
+342          title "service_group on day 2 - should not include PSYCHIATRY";
+343          proc freq data= derived.population_daily;
+344            where day=2;
+345            table service_group;
+346          run;
+347
+348          title "device frequecy";
+349          proc freq data=derived.population_daily;
+350            table firstdevice_type lastdevice_type;
+351          run;
+352
+353          title "missing patepid";
+354          proc sql;
+355            select count(*)
+356            from derived.population_episode
+357            where missing(patepid);
+358          quit;
+359          title;
+360
+361          proc contents data=derived.population_episode;
+362          run;
+363
+364          proc contents data=derived.population_daily;
+365          run;
+366
+367          /* delete all temporary datasets */
+368          %if &debug=N %then %do;
+369            proc datasets library=tmp kill;
+370            run;
+371          %end;
+372
+373
+374        %mend;
+375
+376        %study_population(episode=work.episodes, daily=work.daily, studyidpfx=NV);
+=====> MACRO CALLED: nvhap_study_population_v01
+LIB=work
+EPDSN=episodes
+NADX=1
+NDX=2
+NOTE: DATA _null_
+
+
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: PROC SQL 
+
+NOTE: PROC SQL statement used.
+NOTE: PROC SORT data=WORK.EPISODES
+
+NOTE: There were 9 observations read from the data set WORK.EPISODES.
+NOTE: The data set TMP.IN_EPISODE has 9 observations and 10 variables.
+NOTE: PROC SORT statement used.
+NOTE: DATA TMP.EPISODE
+
+
+NOTE: There were 9 observations read from the data set TMP.IN_EPISODE.
+NOTE: The data set TMP.EPISODE has 9 observations and 15 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: PROC SORT data=WORK.DAILY
+
+NOTE: There were 37 observations read from the data set WORK.DAILY.
+NOTE: The data set WORK.IN_DAILY has 37 observations and 5 variables.
+NOTE: PROC SORT statement used.
+NOTE: DATA TMP.DAILY1
+
+NOTE: Missing values were generated as a result of performing an operation on missing values.
+      Each place is given by: (Number of times) at (Line):(Column).
+
+NOTE: There were 37 observations read from the data set WORK.IN_DAILY.
+NOTE: The data set TMP.DAILY1 has 37 observations and 6 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: PROC SQL 
+
+NOTE: Table TMP.DAILY2 created, with 37 rows and 10 columns.
+NOTE: PROC SQL statement used.
+NOTE: PROC SQL 
+
+NOTE: PROC SQL statement used.
+NOTE: PROC SQL 
+
+NOTE: PROC SQL statement used.
+NOTE: DATA TMP.DX_0
+
+
+NOTE: There were 9 observations read from the data set TMP.EPISODE.
+NOTE: The data set TMP.DX_0 has 1 observations and 7 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: PROC SQL 
+
+NOTE: Table WORK.LOOKUP_SVC_EXC created, with 1 rows and 1 columns.
+NOTE: Table WORK.DAY2PSYC created, with 1 rows and 1 columns.
+NOTE: Table TMP.EPISODE_EXC_1 created, with 8 rows and 15 columns.
+NOTE: Table TMP.EPISODE_EXC_2 created, with 7 rows and 15 columns.
+NOTE: Table TMP.EPISODE_EXC_3 created, with 6 rows and 15 columns.
+NOTE: Table TMP.EPISODE_EXC_4 created, with 3 rows and 15 columns.
+NOTE: Table DERIVED.POPULATION_DAILY created, with 18 rows and 10 columns.
+NOTE: PROC SQL statement used.
+NOTE: DATA TMP.EPISODE_EXC_5
+
+
+NOTE: There were 3 observations read from the data set TMP.EPISODE_EXC_4.
+NOTE: The data set TMP.EPISODE_EXC_5 has 3 observations and 16 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: PROC SORT data=TMP.EPISODE_EXC_5
+
+NOTE: There were 3 observations read from the data set TMP.EPISODE_EXC_5.
+NOTE: The data set DERIVED.POPULATION_EPISODE has 3 observations and 16 variables.
+NOTE: PROC SORT statement used.
+NOTE: PROC SQL 
+
+NOTE: PROC SQL statement used.
+NOTE: PROC MEANS
+NOTE: PROC MEANS statement used.
+NOTE: PROC FREQ
+NOTE: PROC FREQ statement used.
+NOTE: PROC FREQ
+NOTE: PROC FREQ statement used.
+NOTE: PROC SQL 
+
+NOTE: PROC SQL statement used.
+NOTE: PROC CONTENTS data=DERIVED.POPULATION_EPISODE
+
+NOTE: PROC CONTENTS data=DERIVED.POPULATION_DAILY
+
+NOTE: PROC DATASETS library=TMP
+
+NOTE: 
+                       Directory
+
+       Libref             TMP
+       Engine             PARQUET
+       Physical Name      ././tmp
+
+       #    Name                             Member Type
+       ----------------------------------------------------
+       1    DAILY1                           DATA
+       2    DAILY2                           DATA
+       3    DX_0                             DATA
+       4    EPISODE                          DATA
+       5    EPISODE_EXC_1                    DATA
+       6    EPISODE_EXC_2                    DATA
+       7    EPISODE_EXC_3                    DATA
+       8    EPISODE_EXC_4                    DATA
+       9    EPISODE_EXC_5                    DATA
+       10   IN_EPISODE                       DATA
+
+NOTE: Deleting TMP.DAILY1 (memtype=DATA).
+NOTE: Deleting TMP.DAILY2 (memtype=DATA).
+NOTE: Deleting TMP.DX_0 (memtype=DATA).
+NOTE: Deleting TMP.EPISODE (memtype=DATA).
+NOTE: Deleting TMP.EPISODE_EXC_1 (memtype=DATA).
+NOTE: Deleting TMP.EPISODE_EXC_2 (memtype=DATA).
+NOTE: Deleting TMP.EPISODE_EXC_3 (memtype=DATA).
+NOTE: Deleting TMP.EPISODE_EXC_4 (memtype=DATA).
+NOTE: Deleting TMP.EPISODE_EXC_5 (memtype=DATA).
+NOTE: Deleting TMP.IN_EPISODE (memtype=DATA).
